@@ -32,6 +32,8 @@ export interface MarketItem {
   custom_fields?: CustomField[];
   /** Si sale en la tienda; un producto oculto no se puede comprar */
   active?: boolean;
+  /** Grupo en la tienda (Equipamiento, Merchandising...); sin grupo sale en "Otros" */
+  category?: string;
 }
 
 export interface CartItem {
