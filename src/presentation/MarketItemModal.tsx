@@ -12,14 +12,17 @@ interface Props {
   onClose: () => void;
   onSave: (item: Omit<MarketItem, 'id'>) => Promise<void>;
   initial?: MarketItem | null;
+  /** Grupos que ya existen, para elegirlos al escribir */
+  groups?: string[];
 }
 
-export function MarketItemModal({ isOpen, onClose, onSave, initial }: Props) {
+export function MarketItemModal({ isOpen, onClose, onSave, initial, groups = [] }: Props) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [description, setDescription] = useState('');
   const [stripePriceId, setStripePriceId] = useState('');
+  const [category, setCategory] = useState('');
 
   
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
@@ -41,12 +44,13 @@ export function MarketItemModal({ isOpen, onClose, onSave, initial }: Props) {
       setImageUrl(initial.imageUrl);
       setDescription(initial.description || '');
       setStripePriceId(initial.stripe_price_id || '');
+      setCategory(initial.category || '');
 
       setCustomFields(initial.custom_fields || []);
       setActive(initial.active !== false);
     } else {
       setName(''); setPrice(''); setImageUrl(''); setDescription('');
-      setStripePriceId(''); setCustomFields([]); setActive(true);
+      setStripePriceId(''); setCategory(''); setCustomFields([]); setActive(true);
     }
     setError('');
   }, [initial, isOpen]);
@@ -91,6 +95,8 @@ export function MarketItemModal({ isOpen, onClose, onSave, initial }: Props) {
         custom_fields: customFields,
         stripe_price_id: stripePriceId || undefined,
         active,
+        // Vacío = sin grupo (el adaptador lo guarda como null)
+        category: category.trim(),
       });
       onClose();
     } catch (e: any) {
@@ -129,6 +135,14 @@ export function MarketItemModal({ isOpen, onClose, onSave, initial }: Props) {
                   <div className="form-group">
                     <label>Precio (€) *</label>
                     <input type="number" step="0.01" min="0" value={price} onChange={e => setPrice(e.target.value)} placeholder="16.50" />
+                  </div>
+                  <div className="form-group">
+                    <label>Grupo</label>
+                    <input value={category} onChange={e => setCategory(e.target.value)} maxLength={40}
+                      list="market-groups" placeholder="Ej. Equipamiento" />
+                    <datalist id="market-groups">
+                      {groups.map(g => <option key={g} value={g} />)}
+                    </datalist>
                   </div>
                 </div>
               </div>

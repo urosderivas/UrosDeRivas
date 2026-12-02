@@ -45,6 +45,48 @@
   gap: 1.25rem;
 }
 
+/* Pestañas de grupos (Todos, Equipamiento...) y un bloque por grupo en "Todos" */
+.market-groups {
+  display: flex;
+  gap: 0.5rem;
+  margin: -1rem 0 2rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.market-groups::-webkit-scrollbar { display: none; }
+
+.market-group-tab {
+  flex-shrink: 0;
+  padding: 0.5rem 1.1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--tint), 0.15);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+.market-group-tab:hover { color: var(--text-primary); border-color: rgba(var(--accent-rgb), 0.5); }
+.market-group-tab.active {
+  background: rgb(var(--accent-rgb));
+  border-color: rgb(var(--accent-rgb));
+  color: var(--on-accent);
+}
+
+.market-group + .market-group { margin-top: 2.5rem; }
+
+.market-group-title {
+  font-size: 1.1rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--text-primary);
+  margin-bottom: 1rem;
+}
+
 /* Ficha estilo tienda online: foto grande sobre blanco, nombre, precio y botón
    a todo el ancho. Las opciones (talla, datos) se piden al abrir el producto. */
 .product-card {

@@ -78,6 +78,7 @@ const mapItem = (item: any): MarketItem => ({
   custom_fields: item.custom_fields || [],
   stripe_price_id: item.stripe_price_id,
   active: item.active !== false,
+  category: item.category || undefined,
 });
 
 export class SupabaseAdapter implements AuthPort, MarketPort, EventPort, SystemLogPort, OrderPort {
@@ -164,6 +165,7 @@ export class SupabaseAdapter implements AuthPort, MarketPort, EventPort, SystemL
       custom_fields: item.custom_fields || [],
       stripe_price_id: item.stripe_price_id,
       active: item.active ?? true,
+      category: item.category?.trim() || null,
     }).select().single();
     if (error) throw error;
     return mapItem(data);
@@ -179,6 +181,7 @@ export class SupabaseAdapter implements AuthPort, MarketPort, EventPort, SystemL
     if (item.custom_fields !== undefined) payload.custom_fields = item.custom_fields;
     if (item.stripe_price_id !== undefined) payload.stripe_price_id = item.stripe_price_id;
     if (item.active !== undefined) payload.active = item.active;
+    if (item.category !== undefined) payload.category = item.category.trim() || null;
 
     const { data, error } = await supabase.from('market_items').update(payload).eq('id', id).select().single();
     if (error) throw error;

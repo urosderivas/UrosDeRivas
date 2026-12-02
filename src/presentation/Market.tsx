@@ -20,6 +20,9 @@ import './Market.css';
 const adapter = new SupabaseAdapter();
 const payments = new PaymentAdapter();
 
+/** Pestaña de los productos sin grupo */
+const NO_GROUP = 'Otros';
+
 export function Market() {
   const { user, items, loading, fetchItems, cart, addToCart, ensureContact } = useStore();
   const location = useLocation();
@@ -28,6 +31,16 @@ export function Market() {
   // Los productos ocultos solo los ve quien gestiona la tienda (marcados como ocultos)
   const isShopStaff = user?.role === 'admin' || user?.role === 'tienda';
   const shownItems = isShopStaff ? items : items.filter(i => i.active !== false);
+
+  // Grupos en orden alfabético; "Otros" (sin grupo) al final y solo si hay productos con grupo
+  const groupOf = (item: MarketItem) => item.category?.trim() || NO_GROUP;
+  const namedGroups = [...new Set(shownItems.map(i => i.category?.trim()).filter((g): g is string => !!g))]
+    .sort((a, b) => a.localeCompare(b, 'es'));
+  const groups = namedGroups.length > 0 && !namedGroups.includes(NO_GROUP) && shownItems.some(i => !i.category?.trim())
+    ? [...namedGroups, NO_GROUP] : namedGroups;
+  const [group, setGroup] = useState<string | null>(null);
+  // Si el grupo elegido se queda sin productos (p. ej. al editarlos), se vuelve a Todos
+  const activeGroup = group && groups.includes(group) ? group : null;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [ordersModalOpen, setOrdersModalOpen] = useState(false);
@@ -128,6 +141,18 @@ export function Market() {
     setCheckoutLoading(null);
   };
 
+  const renderCard = (item: MarketItem) => (
+    <ProductCard key={item.id} item={item} onOpen={() => setSelectedItem(item)} adminActions={
+      <AdminGuard roles={['admin', 'tienda']}>
+        <div className="admin-card-actions" onClick={e => e.stopPropagation()}>
+          {item.active === false && <span className="product-hidden-badge" title="Los usuarios no lo ven. Se vuelve a mostrar desde el panel o editándolo.">OCULTO</span>}
+          <button className="btn-admin-edit" onClick={() => handleOpenEdit(item)} title="Editar">✏️</button>
+          <button className="btn-admin-delete" onClick={() => handleDelete(item.id)} title="Borrar">X</button>
+        </div>
+      </AdminGuard>
+    } />
+  );
+
   const SkeletonGrid = () => (
     <>
       {[1, 2, 3, 4, 5, 6].map(i => (
@@ -168,25 +193,32 @@ export function Market() {
           </div>
         </div>
 
-        <div className="products-grid">
-          {loading ? (
-            <SkeletonGrid />
-          ) : shownItems.length === 0 ? (
-            <p className="no-items">Próximamente disponible.</p>
-          ) : (
-            shownItems.map(item => (
-              <ProductCard key={item.id} item={item} onOpen={() => setSelectedItem(item)} adminActions={
-                <AdminGuard roles={['admin', 'tienda']}>
-                  <div className="admin-card-actions" onClick={e => e.stopPropagation()}>
-                    {item.active === false && <span className="product-hidden-badge" title="Los usuarios no lo ven. Se vuelve a mostrar desde el panel o editándolo.">OCULTO</span>}
-                    <button className="btn-admin-edit" onClick={() => handleOpenEdit(item)} title="Editar">✏️</button>
-                    <button className="btn-admin-delete" onClick={() => handleDelete(item.id)} title="Borrar">X</button>
-                  </div>
-                </AdminGuard>
-              } />
-            ))
-          )}
-        </div>
+        {groups.length > 0 && !loading && (
+          <div className="market-groups" role="tablist" aria-label="Grupos de productos">
+            {[null, ...groups].map(g => (
+              <button key={g ?? 'todos'} type="button" role="tab" aria-selected={activeGroup === g}
+                className={`market-group-tab ${activeGroup === g ? 'active' : ''}`} onClick={() => setGroup(g)}>
+                {g ?? 'Todos'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="products-grid"><SkeletonGrid /></div>
+        ) : shownItems.length === 0 ? (
+          <p className="no-items">Próximamente disponible.</p>
+        ) : groups.length === 0 ? (
+          <div className="products-grid">{shownItems.map(renderCard)}</div>
+        ) : (
+          // En "Todos", un bloque por grupo con su título; en un grupo, solo sus productos
+          (activeGroup ? [activeGroup] : groups).map(g => (
+            <section key={g} className="market-group">
+              {!activeGroup && <h2 className="market-group-title">{g}</h2>}
+              <div className="products-grid">{shownItems.filter(i => groupOf(i) === g).map(renderCard)}</div>
+            </section>
+          ))
+        )}
       </div>
 
       <ProductModal
@@ -199,7 +231,7 @@ export function Market() {
       />
       <CartSidebar isOpen={cartOpen} onClose={() => setCartOpen(false)} showMessage={showMessage} onOrdered={handleOrdered} />
       <TransferModal result={transfer} onClose={() => setTransfer(null)} what="pedido" receiptEmail={CLUB.shopEmail} />
-      <MarketItemModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSave={handleSaveItem} initial={editItem} />
+      <MarketItemModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSave={handleSaveItem} initial={editItem} groups={namedGroups} />
       {ordersModalOpen && <AccountModal initialTab="pedidos" onClose={() => setOrdersModalOpen(false)} />}
       <MessageModal
         isOpen={messageAlert.open}
