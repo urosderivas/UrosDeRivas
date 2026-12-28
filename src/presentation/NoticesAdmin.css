@@ -1,0 +1,99 @@
+/* Pestaña «Avisos» del panel */
+
+.notices-admin { display: flex; flex-direction: column; gap: 28px; }
+
+.notices-intro h3 { margin: 0 0 6px; }
+.notices-intro p { margin: 0; color: var(--text-secondary); line-height: 1.5; max-width: 760px; }
+.notices-audience { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 12px; font-size: 0.9rem; color: var(--text-secondary); }
+.notices-audience b { color: var(--accent-text); font-size: 1.05rem; }
+
+.notices-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+
+.notices-form { display: flex; flex-direction: column; gap: 16px; }
+.notices-form select { width: 100%; }
+
+.notices-kind { display: flex; flex-wrap: wrap; gap: 8px; }
+.notices-kind button {
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--tint), 0.18);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.notices-kind button.active { background: rgb(var(--accent-rgb)); border-color: rgb(var(--accent-rgb)); color: var(--on-accent); }
+
+.notices-template-save > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.notices-template-save input { flex: 1 1 220px; min-width: 0; }
+.notices-template-save button, .notices-actions button { display: inline-flex; align-items: center; gap: 6px; }
+
+.notices-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.notices-ok { margin: 0; color: var(--success-text); font-weight: 700; font-size: 0.9rem; }
+.notices-progress { margin: 0; color: var(--warning-text); font-weight: 700; font-size: 0.9rem; }
+
+/* Vista previa */
+.notices-preview { position: sticky; top: 90px; display: flex; flex-direction: column; gap: 14px; }
+.notices-preview h4 { margin: 0; }
+
+.notices-phone {
+  background: linear-gradient(160deg, #23313a, #0e1418);
+  border-radius: 18px;
+  padding: 18px 12px;
+}
+.notices-push {
+  display: flex;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #111111;
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+}
+.notices-push img { width: 30px; height: 38px; object-fit: contain; flex-shrink: 0; }
+.notices-push b { display: block; margin: 2px 0; }
+.notices-push p { margin: 0; color: #333333; line-height: 1.35; overflow-wrap: anywhere; }
+.notices-push-app { display: flex; align-items: center; gap: 4px; font-size: 0.7rem; color: #666666; }
+
+/* El email se ve siempre en claro, como en el correo */
+.notices-email { background: #f2f2ef; border-radius: 12px; overflow: hidden; color: #1a1a1a; font-family: Arial, Helvetica, sans-serif; }
+.notices-email-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 0.78rem; color: #555555; background: #e6e6e1; overflow-wrap: anywhere; }
+.notices-email-crest { background: #0d0d0d; border-bottom: 3px solid #d4af37; text-align: center; padding: 14px 0 10px; }
+.notices-email-crest img { width: 34px; height: 44px; object-fit: contain; display: block; margin: 0 auto 6px; }
+.notices-email-crest span { color: #d4af37; font-size: 0.65rem; font-weight: bold; letter-spacing: 3px; }
+.notices-email-body { background: #ffffff; padding: 18px 18px 14px; font-size: 0.88rem; line-height: 1.55; }
+.notices-email-body h2 { margin: 0 0 12px; font-size: 1.1rem; color: #0d0d0d; }
+.notices-email-body p { margin: 0 0 12px; overflow-wrap: anywhere; }
+.notices-email-body a { color: #9a7b1c; font-weight: bold; }
+.notices-email-kind { font-size: 0.65rem; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; color: #9a7b1c; margin-bottom: 8px; }
+.notices-email-image { width: 100%; border-radius: 8px; margin-bottom: 12px; display: block; }
+.notices-email-button { display: inline-block; background: #0d0d0d; color: #d4af37; font-weight: bold; border-radius: 8px; padding: 9px 16px; margin: 4px 0 14px; }
+.notices-email-foot { border-top: 1px solid #ececec; padding-top: 10px; font-size: 0.72rem; color: #777777; }
+
+/* Plantillas e historial */
+.notices-section h4 { margin: 0 0 10px; }
+.notices-templates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.notices-templates li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid rgba(var(--tint), 0.1);
+  border-radius: 10px;
+}
+.notices-templates li span { color: var(--text-secondary); font-size: 0.82rem; margin-left: auto; }
+.notices-templates .link-button {
+  background: none; border: none; padding: 0; cursor: pointer;
+  color: var(--accent-text); font-family: inherit; font-weight: 700; font-size: 0.92rem; text-align: left;
+}
+.notices-templates .icon-button {
+  background: none; border: none; cursor: pointer; color: var(--text-secondary); display: inline-flex; padding: 4px;
+}
+.notices-templates .icon-button:hover { color: var(--danger-text); }
+
+@media (max-width: 900px) {
+  .notices-grid { grid-template-columns: 1fr; }
+  .notices-preview { position: static; }
+}

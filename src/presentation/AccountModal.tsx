@@ -6,12 +6,13 @@ import { FEATURES } from '../config';
 import { Modal } from './components/Modal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ContactForm } from './components/ContactForm';
+import { NoticePreferencesForm } from './components/NoticePreferencesForm';
 import { MyOrdersList } from './MyOrders';
 import './Account.css';
 
 export type AccountTab = 'datos' | 'pedidos';
 
-/** Mi cuenta: datos de contacto, pedidos y borrar la cuenta. */
+/** Mi cuenta: datos de contacto, avisos del club, pedidos y borrar la cuenta. */
 export function AccountModal({ onClose, initialTab = 'datos' }: { onClose: () => void; initialTab?: AccountTab }) {
   const { user, profile, loadProfile, saveProfile, deleteAccount } = useStore();
   const navigate = useNavigate();
@@ -73,6 +74,8 @@ export function AccountModal({ onClose, initialTab = 'datos' }: { onClose: () =>
           {loadError ? <p className="modal-error">No se pudieron cargar tus datos: {loadError}</p>
             : profile ? <ContactForm key={user.id} initial={profile} submitLabel="Guardar" onSubmit={saveProfile} />
             : <p className="text-secondary">Cargando tus datos...</p>}
+
+          <NoticePreferencesForm userId={user.id} />
 
           {FEATURES.accountDeletion && <div className="account-danger">
             <div>

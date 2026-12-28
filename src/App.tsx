@@ -16,6 +16,7 @@ import { CookiesPolicy } from './presentation/CookiesPolicy';
 import { CookieBanner } from './presentation/CookieBanner';
 import { ContactPrompt } from './presentation/components/ContactPrompt';
 import { NotFound } from './presentation/NotFound';
+import { NoticeUnsubscribe } from './presentation/NoticeUnsubscribe';
 import { consumeExpiredEmailLink, consumePasswordRecovery, PASSWORD_RECOVERY_EVENT } from './utils/supabase';
 import { takeLoginNext } from './utils/loginRedirect';
 import { FEATURES } from './config';
@@ -94,6 +95,7 @@ function App() {
             <Route path="/privacy" element={<PrivacyPolicy />} />
             <Route path="/legal" element={<LegalNotice />} />
             <Route path="/cookies" element={<CookiesPolicy />} />
+            <Route path="/avisos/baja" element={<NoticeUnsubscribe />} />
             {/* Sección retirada: los enlaces antiguos llevan a Inicio */}
             <Route path="/clasificaciones" element={<Navigate to="/" replace />} />
             <Route path="*" element={<NotFound />} />

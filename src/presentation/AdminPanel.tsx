@@ -17,6 +17,7 @@ import { fullName } from '../utils/profile';
 import './AdminPanel.css';
 import { InvoiceGenerator, invoicePaymentStatus } from '../application/services/InvoiceGenerator';
 import { PaymentSettingsForm } from './PaymentSettingsForm';
+import { NoticesAdmin } from './NoticesAdmin';
 import * as XLSX from 'xlsx';
 import { FEATURES } from '../config';
 
@@ -25,7 +26,7 @@ const QrScannerModal = lazy(() => import('./components/QrScannerModal').then(m =
 
 const adapter = new SupabaseAdapter();
 
-type Tab = 'users' | 'stats' | 'orders' | 'market' | 'events' | 'citas' | 'pagos';
+type Tab = 'users' | 'stats' | 'orders' | 'market' | 'events' | 'citas' | 'pagos' | 'avisos';
 
 const TAB_LABELS: Record<Tab, string> = {
   users: 'Usuarios',
@@ -35,11 +36,12 @@ const TAB_LABELS: Record<Tab, string> = {
   events: 'Eventos e inscripciones',
   citas: 'Citas',
   pagos: 'Datos de pago',
+  avisos: 'Avisos',
 };
 
 /** Pestañas de cada rol: la base de datos solo deja hacer a cada uno lo de sus pestañas. */
 const ROLE_TABS: Record<Role, Tab[]> = {
-  admin: ['users', 'stats', 'orders', 'market', 'events', 'citas', 'pagos'],
+  admin: ['users', 'stats', 'orders', 'market', 'events', 'citas', 'pagos', 'avisos'],
   coach: ['stats', 'events'],
   tienda: ['orders', 'market'],
   fisio: ['citas'],
@@ -905,6 +907,7 @@ export function AdminPanel() {
             {canSee(activeTab) && activeTab === 'events' && renderEvents()}
             {canSee(activeTab) && activeTab === 'citas' && <AppointmentsAdmin systemUsers={systemUsers} />}
             {canSee(activeTab) && activeTab === 'pagos' && <PaymentSettingsForm />}
+            {canSee(activeTab) && activeTab === 'avisos' && <NoticesAdmin />}
           </div>
         </div>
       </div>

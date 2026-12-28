@@ -37,6 +37,13 @@ export function PrivacyPolicy() {
         <p>
           {CLUB.legalName} podrá enviarle información comercial que considere de su interés relativa a la actividad o los productos que usted haya adquirido, o cualquier otros relacionados.
         </p>
+        <p>
+          Avisos por email y notificaciones en el móvil: solo si los activas en «Mi cuenta», y por separado los avisos del club
+          (horarios, entregas, novedades) y las ofertas de los patrocinadores del club. Para estos envíos usamos tu email, tu nombre
+          y, si activas las notificaciones en un dispositivo, la dirección técnica que da tu navegador para recibirlas (no tu número
+          de teléfono). Los datos no se ceden a los patrocinadores. Puedes darte de baja cuando quieras en «Mi cuenta» o con el
+          enlace que va en cada email.
+        </p>
 
         <h2>Comunicación de datos</h2>
         <p>
