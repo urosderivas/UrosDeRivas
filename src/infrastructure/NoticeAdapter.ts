@@ -21,6 +21,12 @@ export interface NoticePerson { userId: string; email: string; name: string; clu
 
 export interface NoticeGroup { id: string; name: string; members: number }
 
+/** Por dónde va: email y notificación, solo email o solo notificación. */
+export type NoticeChannels = 'both' | 'email' | 'push';
+
+/** A cuántos llegaría (people) y cuántos de ellos tienen la notificación activada (withPush). */
+export interface NoticeReach { people: number; withPush: number }
+
 /** A quién va el aviso. Siempre solo a quien haya aceptado ese tipo de avisos. */
 export type NoticeTarget = { type: 'all' } | { type: 'user'; id: string } | { type: 'group'; id: string };
 
@@ -31,6 +37,7 @@ export interface SentNotice extends NoticeDraft {
   id: string;
   /** A quién se mandó: «Todos», «Grupo «Infantil A»» o el nombre de la persona */
   targetLabel: string;
+  channels: NoticeChannels;
   createdAt: string;
   finished: boolean;
   total: number;
@@ -188,7 +195,7 @@ export class NoticeAdapter {
     return (data || []).map((r: any) => {
       const d = r.notice_deliveries || [];
       return {
-        id: r.id, ...toDraft(r), targetLabel: r.target_label || 'Todos', createdAt: r.created_at, finished: !!r.finished_at,
+        id: r.id, ...toDraft(r), targetLabel: r.target_label || 'Todos', channels: r.channels || 'both', createdAt: r.created_at, finished: !!r.finished_at,
         total: d.length,
         remaining: d.filter((x: any) => !x.done).length,
         emailSent: d.filter((x: any) => x.email_status === 'sent').length,
@@ -198,12 +205,21 @@ export class NoticeAdapter {
     });
   }
 
-  sendTest(draft: NoticeDraft): Promise<{ email: 'sent' | 'failed' | 'none'; pushSent: number }> {
-    return callFunction({ action: 'test', notice: draft }, 'No se pudo enviar la prueba.');
+  sendTest(draft: NoticeDraft, channels: NoticeChannels): Promise<{ email: 'sent' | 'failed' | 'none'; pushSent: number }> {
+    return callFunction({ action: 'test', notice: draft, channels }, 'No se pudo enviar la prueba.');
   }
 
-  start(draft: NoticeDraft, target: NoticeTarget): Promise<{ noticeId: string; total: number }> {
-    return callFunction({ action: 'start', notice: draft, target }, 'No se pudo enviar el aviso.');
+  start(draft: NoticeDraft, target: NoticeTarget, channels: NoticeChannels): Promise<{ noticeId: string; total: number }> {
+    return callFunction({ action: 'start', notice: draft, target, channels }, 'No se pudo enviar el aviso.');
+  }
+
+  async reach(kind: NoticeKind, target: NoticeTarget): Promise<NoticeReach> {
+    const { data, error } = await supabase.rpc('notice_reach', {
+      notice_kind: kind, target_type: target.type, target_id: target.type === 'all' ? null : target.id,
+    });
+    if (error) throw error;
+    const row = (data || [])[0];
+    return { people: row?.people ?? 0, withPush: row?.with_push ?? 0 };
   }
 
   /** Quienes han aceptado algún tipo de aviso y cuyo nombre o email contiene el texto (máx. 20). */

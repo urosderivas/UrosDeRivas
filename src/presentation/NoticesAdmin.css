@@ -94,7 +94,7 @@
 .notices-templates .icon-button:hover { color: var(--danger-text); }
 
 /* A quién: persona elegida, buscador y grupos */
-.notices-warn { color: var(--warning-text); display: block; margin-top: 6px; }
+.form-group .notices-warn { color: var(--warning-text); display: block; margin-top: 6px; }
 .notices-chosen, .notices-members li {
   display: flex;
   flex-wrap: wrap;
@@ -201,3 +201,6 @@
 }
 .notices-group-create input::placeholder,
 .notices-group-body .notice-person-input input::placeholder { color: rgba(var(--tint), 0.25); }
+
+.notices-reach { display: block; margin-top: 6px; }
+.notices-channel { display: block; font-size: 0.75rem; color: var(--text-secondary); }

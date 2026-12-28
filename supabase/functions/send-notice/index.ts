@@ -8,10 +8,11 @@ import { cleanNotice, Notice, noticeMail, noticePushPayload } from "../_shared/n
 //
 //   { action: 'publicKey' }           clave pública para activar las notificaciones
 //                                     (cualquier usuario con sesión)
-//   { action: 'test', notice }        se lo manda solo a quien lo envía, para verlo antes
-//   { action: 'start', notice, target }  guarda el aviso y la lista de destinatarios.
+//   { action: 'test', notice, channels }  se lo manda solo a quien lo envía, para verlo antes
+//   { action: 'start', notice, target, channels }  guarda el aviso y la lista de destinatarios.
 //                                     target: { type: 'all' } (por defecto), { type: 'user', id }
 //                                     o { type: 'group', id }. Siempre solo a quien lo haya aceptado.
+//                                     channels: 'both' (por defecto), 'email' o 'push'.
 //   { action: 'continue', noticeId }  manda la siguiente tanda; el panel repite hasta
 //                                     que no queda nadie (así no se pasa del tiempo máximo
 //                                     de una función ni del límite de envíos del correo)
@@ -32,6 +33,14 @@ const json = (body: unknown, status = 200) =>
 const BATCH_SIZE = 15;
 
 interface PushTarget { id: string; endpoint: string; p256dh: string; auth: string }
+
+type Channels = 'both' | 'email' | 'push';
+
+const cleanChannels = (raw: unknown): Channels => {
+  if (raw === undefined || raw === null || raw === 'both') return 'both';
+  if (raw === 'email' || raw === 'push') return raw;
+  throw new Error('Elige si va por email, notificación o ambos.');
+};
 
 interface VapidKeys { publicKey: string; privateKey: string }
 
@@ -81,10 +90,11 @@ function pushSender({ publicKey, privateKey }: VapidKeys) {
 async function deliver(
   admin: any, notice: Notice,
   people: { userId: string; email: string | null; firstName: string; token?: string }[],
+  channels: Channels,
 ): Promise<{ results: { userId: string; email: 'sent' | 'failed' | 'none'; pushSent: number; pushFailed: number }[] }> {
-  const mailer = createMailer('main');
+  const mailer = channels === 'push' ? null : createMailer('main');
   const push = pushSender(await vapidKeys(admin));
-  const { data: subs } = people.length
+  const { data: subs } = people.length && channels !== 'email'
     ? await admin.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth').in('user_id', people.map(p => p.userId))
     : { data: [] };
   const gone: string[] = [];
@@ -92,7 +102,7 @@ async function deliver(
   try {
     for (const person of people) {
       let email: 'sent' | 'failed' | 'none' = 'none';
-      if (person.email) {
+      if (person.email && channels !== 'push') {
         email = mailer && await mailer.send(noticeMail(notice, { email: person.email, firstName: person.firstName, unsubscribeToken: person.token }))
           ? 'sent' : 'failed';
       }
@@ -176,17 +186,18 @@ Deno.serve(async (req: Request) => {
     if (body.action === 'test') {
       const notice = cleanNotice(body.notice);
       const { data: profile } = await admin.from('user_profiles').select('first_name').eq('user_id', user.id).maybeSingle();
-      const { results: [r] } = await deliver(admin, notice, [{ userId: user.id, email: user.email ?? null, firstName: profile?.first_name || '' }]);
+      const { results: [r] } = await deliver(admin, notice, [{ userId: user.id, email: user.email ?? null, firstName: profile?.first_name || '' }], cleanChannels(body.channels));
       return json({ email: r.email, pushSent: r.pushSent, pushFailed: r.pushFailed });
     }
 
     if (body.action === 'start') {
       const notice = cleanNotice(body.notice);
       const target = await resolveTarget(admin, body.target);
+      const channels = cleanChannels(body.channels);
       const { data: row, error } = await admin.from('notices').insert({
         kind: notice.kind, title: notice.title, body: notice.body,
         image_url: notice.imageUrl, link_url: notice.linkUrl, link_label: notice.linkLabel, created_by: user.id,
-        audience: target.audience, target_user: target.userId, target_group: target.groupId, target_label: target.label,
+        audience: target.audience, target_user: target.userId, target_group: target.groupId, target_label: target.label, channels,
       }).select('id').single();
       if (error || !row) throw new Error('No se pudo guardar el aviso.');
       const { data: total, error: snapError } = await admin.rpc('notice_snapshot_recipients', { target_notice: row.id });
@@ -198,14 +209,14 @@ Deno.serve(async (req: Request) => {
     if (body.action === 'continue') {
       const noticeId = body.noticeId;
       if (typeof noticeId !== 'string') throw new Error('Falta el aviso.');
-      const { data: n } = await admin.from('notices').select('kind, title, body, image_url, link_url, link_label').eq('id', noticeId).maybeSingle();
+      const { data: n } = await admin.from('notices').select('kind, title, body, image_url, link_url, link_label, channels').eq('id', noticeId).maybeSingle();
       if (!n) throw new Error('Ese aviso no existe.');
       const notice: Notice = { kind: n.kind, title: n.title, body: n.body, imageUrl: n.image_url, linkUrl: n.link_url, linkLabel: n.link_label };
       const { data: batch, error } = await admin.rpc('notice_claim_batch', { target_notice: noticeId, batch_size: BATCH_SIZE });
       if (error) throw new Error('No se pudo seguir con el envío.');
       const { results } = await deliver(admin, notice, (batch || []).map((b: any) => ({
         userId: b.user_id, email: b.email, firstName: b.first_name, token: b.unsubscribe_token,
-      })));
+      })), cleanChannels(n.channels));
       for (const r of results) {
         await admin.from('notice_deliveries')
           .update({ email_status: r.email, push_sent: r.pushSent, push_failed: r.pushFailed, done: true })
