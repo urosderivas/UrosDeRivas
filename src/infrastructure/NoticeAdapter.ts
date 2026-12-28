@@ -16,8 +16,21 @@ export interface NoticeDraft {
 
 export interface NoticeTemplate extends NoticeDraft { id: string; name: string }
 
+/** Alguien a quien se le puede mandar un aviso (club / offers = lo que ha aceptado). */
+export interface NoticePerson { userId: string; email: string; name: string; club: boolean; offers: boolean }
+
+export interface NoticeGroup { id: string; name: string; members: number }
+
+/** A quién va el aviso. Siempre solo a quien haya aceptado ese tipo de avisos. */
+export type NoticeTarget = { type: 'all' } | { type: 'user'; id: string } | { type: 'group'; id: string };
+
+/** ¿Recibe esta persona avisos de este tipo? */
+export const accepts = (p: NoticePerson, kind: NoticeKind) => (kind === 'club' ? p.club : p.offers);
+
 export interface SentNotice extends NoticeDraft {
   id: string;
+  /** A quién se mandó: «Todos», «Grupo «Infantil A»» o el nombre de la persona */
+  targetLabel: string;
   createdAt: string;
   finished: boolean;
   total: number;
@@ -74,6 +87,8 @@ const fromDraft = (d: NoticeDraft) => ({
   kind: d.kind, title: d.title.trim(), body: d.body.trim(),
   image_url: d.imageUrl.trim() || null, link_url: d.linkUrl.trim() || null, link_label: d.linkLabel.trim() || null,
 });
+
+const toPerson = (r: any): NoticePerson => ({ userId: r.user_id, email: r.email || '', name: r.full_name || '', club: !!r.club, offers: !!r.offers });
 
 export class NoticeAdapter {
   // ---------- Cada familia (Mi cuenta) ----------
@@ -173,7 +188,7 @@ export class NoticeAdapter {
     return (data || []).map((r: any) => {
       const d = r.notice_deliveries || [];
       return {
-        id: r.id, ...toDraft(r), createdAt: r.created_at, finished: !!r.finished_at,
+        id: r.id, ...toDraft(r), targetLabel: r.target_label || 'Todos', createdAt: r.created_at, finished: !!r.finished_at,
         total: d.length,
         remaining: d.filter((x: any) => !x.done).length,
         emailSent: d.filter((x: any) => x.email_status === 'sent').length,
@@ -187,8 +202,48 @@ export class NoticeAdapter {
     return callFunction({ action: 'test', notice: draft }, 'No se pudo enviar la prueba.');
   }
 
-  start(draft: NoticeDraft): Promise<{ noticeId: string; total: number }> {
-    return callFunction({ action: 'start', notice: draft }, 'No se pudo enviar el aviso.');
+  start(draft: NoticeDraft, target: NoticeTarget): Promise<{ noticeId: string; total: number }> {
+    return callFunction({ action: 'start', notice: draft, target }, 'No se pudo enviar el aviso.');
+  }
+
+  /** Quienes han aceptado algún tipo de aviso y cuyo nombre o email contiene el texto (máx. 20). */
+  async searchPeople(search: string): Promise<NoticePerson[]> {
+    const { data, error } = await supabase.rpc('notice_people', { search });
+    if (error) throw new Error('No se pudo buscar.');
+    return (data || []).map(toPerson);
+  }
+
+  async groupMembers(groupId: string): Promise<NoticePerson[]> {
+    const { data, error } = await supabase.rpc('notice_people', { in_group: groupId });
+    if (error) throw new Error('No se pudieron cargar los del grupo.');
+    return (data || []).map(toPerson);
+  }
+
+  async listGroups(): Promise<NoticeGroup[]> {
+    const { data, error } = await supabase.from('notice_groups').select('id, name, notice_group_members(count)').order('name');
+    if (error) throw error;
+    return (data || []).map((r: any) => ({ id: r.id, name: r.name, members: r.notice_group_members?.[0]?.count ?? 0 }));
+  }
+
+  async createGroup(name: string): Promise<string> {
+    const { data, error } = await supabase.from('notice_groups').insert({ name: name.trim() }).select('id').single();
+    if (error) throw new Error(error.code === '23505' ? 'Ya hay un grupo con ese nombre.' : 'No se pudo crear el grupo.');
+    return data.id;
+  }
+
+  async deleteGroup(id: string): Promise<void> {
+    const { error } = await supabase.from('notice_groups').delete().eq('id', id);
+    if (error) throw new Error('No se pudo borrar el grupo.');
+  }
+
+  async addMember(groupId: string, userId: string): Promise<void> {
+    const { error } = await supabase.from('notice_group_members').insert({ group_id: groupId, user_id: userId });
+    if (error && error.code !== '23505') throw new Error('No se pudo añadir al grupo.');
+  }
+
+  async removeMember(groupId: string, userId: string): Promise<void> {
+    const { error } = await supabase.from('notice_group_members').delete().eq('group_id', groupId).eq('user_id', userId);
+    if (error) throw new Error('No se pudo quitar del grupo.');
   }
 
   continueSending(noticeId: string): Promise<SendProgress> {

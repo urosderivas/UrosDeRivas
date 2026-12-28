@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Mail, Send, Save, Trash2, FlaskConical } from 'lucide-react';
-import { NoticeAdapter, NoticeAudience, NoticeDraft, NoticeKind, NoticeTemplate, SentNotice } from '../infrastructure/NoticeAdapter';
+import { Bell, Mail, Send, Save, Trash2, FlaskConical, X } from 'lucide-react';
+import {
+  accepts, NoticeAdapter, NoticeAudience, NoticeDraft, NoticeGroup, NoticeKind, NoticePerson, NoticeTarget, NoticeTemplate, SentNotice,
+} from '../infrastructure/NoticeAdapter';
+import { NoticePersonSearch, PersonTags } from './components/NoticePersonSearch';
+import { NoticeGroups } from './NoticeGroups';
 import { ImageField } from './components/ImageField';
 import { ConfirmModal } from './components/ConfirmModal';
 import { RichText } from './components/RichText';
@@ -13,6 +17,12 @@ const notices = new NoticeAdapter();
 const EMPTY: NoticeDraft = { kind: 'club', title: '', body: '', imageUrl: '', linkUrl: '', linkLabel: '' };
 
 const KIND_LABEL: Record<NoticeKind, string> = { club: 'Aviso del club', offer: 'Oferta de patrocinador' };
+const KIND_CONSENT: Record<NoticeKind, string> = { club: 'avisos del club', offer: 'ofertas de patrocinadores' };
+
+type TargetType = NoticeTarget['type'];
+const TARGET_LABEL: Record<TargetType, string> = { all: 'Todos', user: 'Una persona', group: 'Un grupo' };
+
+const people = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
 
 const sameDraft = (a: NoticeDraft, b: NoticeDraft) =>
   (Object.keys(EMPTY) as (keyof NoticeDraft)[]).every(k => a[k].trim() === b[k].trim());
@@ -40,17 +50,33 @@ export function NoticesAdmin() {
   const [confirmSend, setConfirmSend] = useState(false);
   const [deleteTemplate, setDeleteTemplate] = useState<NoticeTemplate | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [targetType, setTargetType] = useState<TargetType>('all');
+  const [person, setPerson] = useState<NoticePerson | null>(null);
+  const [groups, setGroups] = useState<NoticeGroup[]>([]);
+  const [groupId, setGroupId] = useState('');
+  const [groupPeople, setGroupPeople] = useState<NoticePerson[] | null>(null);
   const cancelled = useRef(false);
+
+  const loadGroups = () => notices.listGroups().then(list => {
+    setGroups(list);
+    setGroupId(id => (list.some(g => g.id === id) ? id : ''));
+  }).catch(() => {});
+  const loadGroupPeople = (id: string) => {
+    setGroupPeople(null);
+    if (id) notices.groupMembers(id).then(setGroupPeople).catch(() => setGroupPeople([]));
+  };
 
   const reload = () => {
     notices.listTemplates().then(setTemplates).catch(() => setError('No se pudieron cargar las plantillas.'));
     notices.audience().then(setAudience).catch(() => {});
     notices.listSent().then(setSent).catch(() => {});
+    loadGroups();
   };
   useEffect(() => {
     reload();
     return () => { cancelled.current = true; };
   }, []);
+  useEffect(() => loadGroupPeople(groupId), [groupId]);
 
   const set = <K extends keyof NoticeDraft>(key: K, value: NoticeDraft[K]) => {
     setDraft(prev => ({ ...prev, [key]: value }));
@@ -109,12 +135,18 @@ export function NoticesAdmin() {
     setBusy(false);
   };
 
+  const target: NoticeTarget | null =
+    targetType === 'all' ? { type: 'all' }
+      : targetType === 'user' ? (person ? { type: 'user', id: person.userId } : null)
+        : (groupId ? { type: 'group', id: groupId } : null);
+
   const send = async () => {
+    if (!target) return;
     setBusy(true); setError(''); setMessage('');
     try {
-      const { noticeId, total } = await notices.start(draft);
+      const { noticeId, total } = await notices.start(draft, target);
       if (total === 0) {
-        setMessage('No hay nadie apuntado a este tipo de avisos todavía.');
+        setMessage(`No se envió: nadie de los elegidos ha aceptado recibir ${KIND_CONSENT[draft.kind]}.`);
       } else {
         await keepSending(noticeId, total);
       }
@@ -147,8 +179,30 @@ export function NoticesAdmin() {
     setProgress(null); setBusy(false); reload();
   };
 
-  const recipients = audience?.[draft.kind];
   const changedFromTemplate = template && !sameDraft(template, draft);
+  const group = groups.find(g => g.id === groupId);
+
+  /** Cuántos lo recibirán (null = aún no se sabe o falta elegir) */
+  const count: number | null =
+    targetType === 'all' ? (audience ? audience[draft.kind].people : null)
+      : targetType === 'user' ? (person ? (accepts(person, draft.kind) ? 1 : 0) : null)
+        : (groupId && groupPeople ? groupPeople.filter(p => accepts(p, draft.kind)).length : null);
+
+  const sendLabel =
+    targetType === 'user' ? (person ? `Enviar a ${person.name || person.email}` : 'Enviar')
+      : targetType === 'group' ? (count !== null ? `Enviar al grupo (${people(count)})` : 'Enviar')
+        : (count !== null ? `Enviar a todos (${people(count)})` : 'Enviar');
+
+  const noOne =
+    count !== 0 ? ''
+      : targetType === 'user' ? `${person?.name || person?.email} no ha aceptado recibir ${KIND_CONSENT[draft.kind]}.`
+        : targetType === 'group' ? `Nadie de este grupo ha aceptado recibir ${KIND_CONSENT[draft.kind]}.`
+          : `Todavía nadie ha aceptado recibir ${KIND_CONSENT[draft.kind]}.`;
+
+  const confirmWho =
+    targetType === 'user' ? (person?.name || person?.email || '')
+      : targetType === 'group' ? `${people(count ?? 0)} del grupo «${group?.name}»`
+        : `todos los que lo han aceptado (${people(count ?? 0)})`;
 
   return (
     <div className="notices-admin">
@@ -222,14 +276,41 @@ export function NoticesAdmin() {
             </div>
           </div>
 
+          <div className="form-group">
+            <label>Para</label>
+            <div className="notices-kind" role="radiogroup">
+              {(['all', 'user', 'group'] as TargetType[]).map(t => (
+                <button key={t} type="button" role="radio" aria-checked={targetType === t}
+                  className={targetType === t ? 'active' : ''} onClick={() => { setTargetType(t); setError(''); }}>{TARGET_LABEL[t]}</button>
+              ))}
+            </div>
+            {targetType === 'user' && (person ? (
+              <div className="notices-chosen">
+                <span className="notice-person-name">{person.name || person.email}</span>
+                {person.name && <span className="notice-person-email">{person.email}</span>}
+                <PersonTags person={person} />
+                <button type="button" className="icon-button" title="Elegir a otra persona" onClick={() => setPerson(null)}><X size={15} /></button>
+              </div>
+            ) : <NoticePersonSearch onPick={setPerson} />)}
+            {targetType === 'group' && (groups.length === 0
+              ? <span className="label-hint">Todavía no hay grupos: créalos abajo, en «Grupos».</span>
+              : (
+                <select value={groupId} onChange={e => setGroupId(e.target.value)} aria-label="Grupo">
+                  <option value="">Elige un grupo</option>
+                  {groups.map(g => <option key={g.id} value={g.id}>{g.name} ({people(g.members)})</option>)}
+                </select>
+              ))}
+            {noOne && <span className="label-hint notices-warn">{noOne}</span>}
+          </div>
+
           {error && <p className="modal-error">{error}</p>}
           {message && <p className="notices-ok">{message}</p>}
           {progress && <p className="notices-progress">Enviando… {progress.done} de {progress.total}. No cierres esta página.</p>}
 
           <div className="notices-actions">
             <button type="button" className="btn-modal-cancel" disabled={busy} onClick={sendTest}><FlaskConical size={16} /> Enviarme una prueba</button>
-            <button type="submit" className="btn-modal-save" disabled={busy}>
-              <Send size={16} /> {recipients ? `Enviar a ${recipients.people} ${recipients.people === 1 ? 'persona' : 'personas'}` : 'Enviar'}
+            <button type="submit" className="btn-modal-save" disabled={busy || !target || !count}>
+              <Send size={16} /> {sendLabel}
             </button>
           </div>
         </form>
@@ -278,17 +359,20 @@ export function NoticesAdmin() {
         </section>
       )}
 
+      <NoticeGroups groups={groups} onChanged={() => { loadGroups(); loadGroupPeople(groupId); }} />
+
       <section className="notices-section">
         <h4>Enviados</h4>
         {sent.length === 0 ? <p className="table-empty">Todavía no se ha enviado ningún aviso.</p> : (
           <div className="admin-table-container">
             <table className="admin-table">
-              <thead><tr><th>Fecha</th><th>Tipo</th><th>Título</th><th>Emails</th><th>Notificaciones</th><th></th></tr></thead>
+              <thead><tr><th>Fecha</th><th>Tipo</th><th>Para</th><th>Título</th><th>Emails</th><th>Notificaciones</th><th></th></tr></thead>
               <tbody>
                 {sent.map(n => (
                   <tr key={n.id}>
                     <td>{dateTime(n.createdAt)}</td>
                     <td>{KIND_LABEL[n.kind]}</td>
+                    <td>{n.targetLabel}</td>
                     <td>{n.title}</td>
                     <td>{n.emailSent} de {n.total}{n.emailFailed ? ` (${n.emailFailed} fallidos)` : ''}</td>
                     <td>{n.pushSent}</td>
@@ -304,7 +388,7 @@ export function NoticesAdmin() {
       <ConfirmModal
         isOpen={confirmSend}
         title="¿Enviar el aviso?"
-        message={`Se enviará «${draft.title.trim()}» por email${recipients?.devices ? ' y notificación' : ''} a ${recipients?.people ?? 0} ${recipients?.people === 1 ? 'persona' : 'personas'}. No se puede deshacer.`}
+        message={`Se enviará «${draft.title.trim()}» por email, y como notificación a quien la tenga activada, a ${confirmWho}. No se puede deshacer.`}
         onConfirm={send}
         onCancel={() => setConfirmSend(false)}
       />

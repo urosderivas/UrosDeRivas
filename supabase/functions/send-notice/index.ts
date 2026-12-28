@@ -9,7 +9,9 @@ import { cleanNotice, Notice, noticeMail, noticePushPayload } from "../_shared/n
 //   { action: 'publicKey' }           clave pública para activar las notificaciones
 //                                     (cualquier usuario con sesión)
 //   { action: 'test', notice }        se lo manda solo a quien lo envía, para verlo antes
-//   { action: 'start', notice }       guarda el aviso y la lista de destinatarios
+//   { action: 'start', notice, target }  guarda el aviso y la lista de destinatarios.
+//                                     target: { type: 'all' } (por defecto), { type: 'user', id }
+//                                     o { type: 'group', id }. Siempre solo a quien lo haya aceptado.
 //   { action: 'continue', noticeId }  manda la siguiente tanda; el panel repite hasta
 //                                     que no queda nadie (así no se pasa del tiempo máximo
 //                                     de una función ni del límite de envíos del correo)
@@ -111,6 +113,31 @@ async function deliver(
   return { results };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A quién va el aviso: todos, una persona o un grupo (con un nombre para el historial). */
+async function resolveTarget(admin: any, raw: any): Promise<{
+  audience: 'all' | 'user' | 'group'; userId: string | null; groupId: string | null; label: string;
+}> {
+  const type = raw?.type ?? 'all';
+  if (type === 'all') return { audience: 'all', userId: null, groupId: null, label: 'Todos' };
+  const id = typeof raw?.id === 'string' && UUID.test(raw.id) ? raw.id : null;
+  if (type === 'user' && id) {
+    const { data } = await admin.auth.admin.getUserById(id);
+    if (!data?.user) throw new Error('No se encuentra a esa persona.');
+    const { data: profile } = await admin.from('user_profiles').select('first_name, last_name').eq('user_id', id).maybeSingle();
+    const name = `${profile?.first_name || ''} ${profile?.last_name || ''}`.trim();
+    const email = data.user.email || '';
+    return { audience: 'user', userId: id, groupId: null, label: (name ? `${name} (${email})` : email).slice(0, 200) };
+  }
+  if (type === 'group' && id) {
+    const { data: group } = await admin.from('notice_groups').select('name').eq('id', id).maybeSingle();
+    if (!group) throw new Error('Ese grupo ya no existe.');
+    return { audience: 'group', userId: null, groupId: id, label: `Grupo «${group.name}»` };
+  }
+  throw new Error('Elige a quién enviar el aviso.');
+}
+
 async function progress(admin: any, noticeId: string) {
   const { data } = await admin.from('notice_deliveries').select('email_status, push_sent, push_failed, done').eq('notice_id', noticeId);
   const rows = data || [];
@@ -155,9 +182,11 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'start') {
       const notice = cleanNotice(body.notice);
+      const target = await resolveTarget(admin, body.target);
       const { data: row, error } = await admin.from('notices').insert({
         kind: notice.kind, title: notice.title, body: notice.body,
         image_url: notice.imageUrl, link_url: notice.linkUrl, link_label: notice.linkLabel, created_by: user.id,
+        audience: target.audience, target_user: target.userId, target_group: target.groupId, target_label: target.label,
       }).select('id').single();
       if (error || !row) throw new Error('No se pudo guardar el aviso.');
       const { data: total, error: snapError } = await admin.rpc('notice_snapshot_recipients', { target_notice: row.id });
