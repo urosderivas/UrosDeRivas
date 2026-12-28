@@ -6,15 +6,17 @@ import { cleanNotice, Notice, noticeMail, noticePushPayload } from "../_shared/n
 // Avisos a las familias (pestaña «Avisos» del panel, solo admin): un email a cada una y
 // una notificación a cada móvil donde la haya activado.
 //
+//   { action: 'publicKey' }           clave pública para activar las notificaciones
+//                                     (cualquier usuario con sesión)
 //   { action: 'test', notice }        se lo manda solo a quien lo envía, para verlo antes
 //   { action: 'start', notice }       guarda el aviso y la lista de destinatarios
 //   { action: 'continue', noticeId }  manda la siguiente tanda; el panel repite hasta
 //                                     que no queda nadie (así no se pasa del tiempo máximo
 //                                     de una función ni del límite de envíos del correo)
 //
-// Secretos: SMTP_USER y SMTP_PASS (los de siempre) para el email, y para las notificaciones
-// VAPID_PUBLIC_KEY y VAPID_PRIVATE_KEY (la pública también está en src/config.ts).
-// Sin las claves VAPID se mandan solo los emails.
+// El email usa los secretos SMTP_USER y SMTP_PASS de siempre. Las claves de las
+// notificaciones (VAPID) las crea esta función la primera vez y las guarda en la tabla
+// push_keys, que solo puede leer el servidor.
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -29,10 +31,25 @@ const BATCH_SIZE = 15;
 
 interface PushTarget { id: string; endpoint: string; p256dh: string; auth: string }
 
-function pushSender() {
-  const publicKey = Deno.env.get('VAPID_PUBLIC_KEY');
-  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY');
-  if (!publicKey || !privateKey) return null;
+interface VapidKeys { publicKey: string; privateKey: string }
+
+/** Claves VAPID del club: se crean la primera vez y se guardan (solo las lee el servidor). */
+async function vapidKeys(admin: any): Promise<VapidKeys> {
+  const read = async () => {
+    const { data } = await admin.from('push_keys').select('public_key, private_key').maybeSingle();
+    return data ? { publicKey: data.public_key, privateKey: data.private_key } : null;
+  };
+  const existing = await read();
+  if (existing) return existing;
+  const keys = webpush.generateVAPIDKeys();
+  // Si dos llamadas llegan a la vez, se queda la primera que se guardó
+  await admin.from('push_keys').upsert({ id: true, public_key: keys.publicKey, private_key: keys.privateKey }, { onConflict: 'id', ignoreDuplicates: true });
+  const saved = await read();
+  if (!saved) throw new Error('No se pudieron preparar las notificaciones.');
+  return saved;
+}
+
+function pushSender({ publicKey, privateKey }: VapidKeys) {
   const vapidDetails = { subject: 'mailto:administracion@urosderivas.com', publicKey, privateKey };
   /** 'sent', 'failed' o 'gone' (el móvil ya no acepta avisos: se borra) */
   return async (target: PushTarget, payload: string): Promise<'sent' | 'failed' | 'gone'> => {
@@ -64,8 +81,8 @@ async function deliver(
   people: { userId: string; email: string | null; firstName: string; token?: string }[],
 ): Promise<{ results: { userId: string; email: 'sent' | 'failed' | 'none'; pushSent: number; pushFailed: number }[] }> {
   const mailer = createMailer('main');
-  const push = pushSender();
-  const { data: subs } = push && people.length
+  const push = pushSender(await vapidKeys(admin));
+  const { data: subs } = people.length
     ? await admin.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth').in('user_id', people.map(p => p.userId))
     : { data: [] };
   const gone: string[] = [];
@@ -78,14 +95,12 @@ async function deliver(
           ? 'sent' : 'failed';
       }
       let pushSent = 0, pushFailed = 0;
-      if (push) {
-        const payload = noticePushPayload(notice, person.firstName);
-        for (const sub of (subs || []).filter((s: any) => s.user_id === person.userId)) {
-          const r = await push(sub, payload);
-          if (r === 'sent') pushSent++;
-          else if (r === 'gone') gone.push(sub.id);
-          else pushFailed++;
-        }
+      const payload = noticePushPayload(notice, person.firstName);
+      for (const sub of (subs || []).filter((s: any) => s.user_id === person.userId)) {
+        const r = await push(sub, payload);
+        if (r === 'sent') pushSent++;
+        else if (r === 'gone') gone.push(sub.id);
+        else pushFailed++;
       }
       results.push({ userId: person.userId, email, pushSent, pushFailed });
     }
@@ -120,17 +135,22 @@ Deno.serve(async (req: Request) => {
     // Solo administradores
     const token = (req.headers.get('Authorization') || '').replace('Bearer ', '');
     const { data: { user } } = await admin.auth.getUser(token);
-    if (!user) throw new Error('Inicia sesión otra vez para enviar avisos.');
-    const { data: role } = await admin.from('user_roles').select('role').eq('user_id', user.id).eq('role', 'admin').maybeSingle();
-    if (!role) throw new Error('Solo un administrador puede enviar avisos.');
+    if (!user) throw new Error('Inicia sesión otra vez.');
 
     const body = await req.json();
+
+    if (body.action === 'publicKey') {
+      return json({ publicKey: (await vapidKeys(admin)).publicKey });
+    }
+
+    const { data: role } = await admin.from('user_roles').select('role').eq('user_id', user.id).eq('role', 'admin').maybeSingle();
+    if (!role) throw new Error('Solo un administrador puede enviar avisos.');
 
     if (body.action === 'test') {
       const notice = cleanNotice(body.notice);
       const { data: profile } = await admin.from('user_profiles').select('first_name').eq('user_id', user.id).maybeSingle();
       const { results: [r] } = await deliver(admin, notice, [{ userId: user.id, email: user.email ?? null, firstName: profile?.first_name || '' }]);
-      return json({ email: r.email, pushSent: r.pushSent, pushFailed: r.pushFailed, pushConfigured: !!pushSender() });
+      return json({ email: r.email, pushSent: r.pushSent, pushFailed: r.pushFailed });
     }
 
     if (body.action === 'start') {

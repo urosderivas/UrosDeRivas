@@ -1,5 +1,4 @@
 import { supabase } from '../utils/supabase';
-import { PUSH_PUBLIC_KEY } from '../config';
 
 /** 'club' = avisos del club; 'offer' = ofertas de patrocinadores (consentimiento aparte) */
 export type NoticeKind = 'club' | 'offer';
@@ -111,7 +110,8 @@ export class NoticeAdapter {
     await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(PUSH_PUBLIC_KEY) });
+      const { publicKey } = await callFunction<{ publicKey: string }>({ action: 'publicKey' }, 'No se pudieron activar las notificaciones.');
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
     }
     const json = sub.toJSON();
     const { error } = await supabase.rpc('save_push_subscription', {
@@ -183,7 +183,7 @@ export class NoticeAdapter {
     });
   }
 
-  sendTest(draft: NoticeDraft): Promise<{ email: 'sent' | 'failed' | 'none'; pushSent: number; pushConfigured: boolean }> {
+  sendTest(draft: NoticeDraft): Promise<{ email: 'sent' | 'failed' | 'none'; pushSent: number }> {
     return callFunction({ action: 'test', notice: draft }, 'No se pudo enviar la prueba.');
   }
 

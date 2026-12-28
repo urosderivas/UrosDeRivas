@@ -35,10 +35,3 @@ export const PROMO_MESSAGES: { text: string; to?: string }[] = [
   { text: 'Equipaciones y merchandising oficial en la tienda', to: '/market' },
 ];
 
-/**
- * Clave pública para las notificaciones en el móvil (Web Push, VAPID). La privada va como
- * secreto VAPID_PRIVATE_KEY de la función send-notice en Supabase; las dos se crean juntas
- * (npx web-push generate-vapid-keys) y si se cambian, hay que cambiar las dos a la vez
- * (los móviles que ya tenían los avisos activados tendrían que volver a activarlos).
- */
-export const PUSH_PUBLIC_KEY = 'BE7NvyX80yEaqVq6TLkPazx7h7wIQiaTMAsUcQfIyjeriwv_mZAzL6GI30KlgiESdSEHBRAQ6brFaBwaE9fSKaQ';

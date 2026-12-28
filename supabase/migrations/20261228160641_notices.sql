@@ -127,6 +127,20 @@ revoke execute on function public.delete_push_subscription(text) from public, an
 grant execute on function public.save_push_subscription(text, text, text) to authenticated;
 grant execute on function public.delete_push_subscription(text) to authenticated;
 
+-- Claves VAPID con las que el servidor firma las notificaciones. Las crea la función
+-- send-notice la primera vez que hacen falta y solo ella las lee (clave de servicio):
+-- la privada no sale nunca del servidor. Si se borran, se crean otras y cada móvil
+-- tiene que volver a activar las notificaciones.
+create table public.push_keys (
+  id boolean primary key default true check (id),
+  public_key text not null,
+  private_key text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.push_keys enable row level security;
+revoke all on public.push_keys from anon, authenticated;
+
 -- Plantillas de avisos para reutilizar.
 create table public.notice_templates (
   id uuid primary key default gen_random_uuid(),
