@@ -34,3 +34,4 @@ export const PROMO_MESSAGES: { text: string; to?: string }[] = [
   { text: 'Tienda oficial: equipaciones y merchandising del club', to: '/market' },
   { text: 'Equipaciones y merchandising oficial en la tienda', to: '/market' },
 ];
+

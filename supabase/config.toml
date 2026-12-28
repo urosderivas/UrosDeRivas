@@ -425,3 +425,7 @@ verify_jwt = false
 # Stripe llama a esta función sin JWT; se protege con la firma del webhook.
 [functions.stripe-webhook]
 verify_jwt = false
+
+# Avisos a las familias: comprueba por dentro que quien llama es admin.
+[functions.send-notice]
+verify_jwt = false
