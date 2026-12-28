@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, Mail, Send, Save, Trash2, FlaskConical, X } from 'lucide-react';
 import {
-  accepts, NoticeAdapter, NoticeAudience, NoticeDraft, NoticeGroup, NoticeKind, NoticePerson, NoticeTarget, NoticeTemplate, SentNotice,
+  NoticeAdapter, NoticeAudience, NoticeChannels, NoticeDraft, NoticeGroup, NoticeKind, NoticePerson, NoticeReach, NoticeTarget, NoticeTemplate, SentNotice,
 } from '../infrastructure/NoticeAdapter';
 import { NoticePersonSearch, PersonTags } from './components/NoticePersonSearch';
 import { NoticeGroups } from './NoticeGroups';
@@ -21,6 +21,8 @@ const KIND_CONSENT: Record<NoticeKind, string> = { club: 'avisos del club', offe
 
 type TargetType = NoticeTarget['type'];
 const TARGET_LABEL: Record<TargetType, string> = { all: 'Todos', user: 'Una persona', group: 'Un grupo' };
+
+const CHANNEL_LABEL: Record<NoticeChannels, string> = { both: 'Email y notificación', email: 'Solo email', push: 'Solo notificación' };
 
 const people = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
 
@@ -54,17 +56,15 @@ export function NoticesAdmin() {
   const [person, setPerson] = useState<NoticePerson | null>(null);
   const [groups, setGroups] = useState<NoticeGroup[]>([]);
   const [groupId, setGroupId] = useState('');
-  const [groupPeople, setGroupPeople] = useState<NoticePerson[] | null>(null);
+  const [channels, setChannels] = useState<NoticeChannels>('both');
+  const [reach, setReach] = useState<NoticeReach | null>(null);
+  const [reachKey, setReachKey] = useState(0);
   const cancelled = useRef(false);
 
   const loadGroups = () => notices.listGroups().then(list => {
     setGroups(list);
     setGroupId(id => (list.some(g => g.id === id) ? id : ''));
   }).catch(() => {});
-  const loadGroupPeople = (id: string) => {
-    setGroupPeople(null);
-    if (id) notices.groupMembers(id).then(setGroupPeople).catch(() => setGroupPeople([]));
-  };
 
   const reload = () => {
     notices.listTemplates().then(setTemplates).catch(() => setError('No se pudieron cargar las plantillas.'));
@@ -76,7 +76,6 @@ export function NoticesAdmin() {
     reload();
     return () => { cancelled.current = true; };
   }, []);
-  useEffect(() => loadGroupPeople(groupId), [groupId]);
 
   const set = <K extends keyof NoticeDraft>(key: K, value: NoticeDraft[K]) => {
     setDraft(prev => ({ ...prev, [key]: value }));
@@ -120,15 +119,19 @@ export function NoticesAdmin() {
     if (problem) { setError(problem); return; }
     setBusy(true); setError(''); setMessage('');
     try {
-      const r = await notices.sendTest(draft);
+      const r = await notices.sendTest(draft, channels);
       const parts = [
         r.email === 'sent' ? 'el email a tu correo' : null,
         r.pushSent ? (r.pushSent === 1 ? 'la notificación a tu móvil' : `la notificación a tus ${r.pushSent} dispositivos`) : null,
       ].filter(Boolean);
       if (r.email === 'failed') setError('No se pudo mandar el email de prueba. Revisa el correo del club en Supabase.');
-      setMessage(parts.length
-        ? `Prueba enviada: ${parts.join(' y ')}.${!r.pushSent ? ' Para ver también la notificación, actívala en «Mi cuenta» en tu móvil.' : ''}`
-        : 'No se envió nada: revisa el correo del club.');
+      if (parts.length) {
+        setMessage(`Prueba enviada: ${parts.join(' y ')}.${!r.pushSent && channels !== 'email' ? ' Para ver también la notificación, actívala en «Mi cuenta» en tu móvil.' : ''}`);
+      } else if (channels === 'push') {
+        setError('No se envió nada: activa las notificaciones en «Mi cuenta» desde tu móvil para recibir la prueba.');
+      } else {
+        setMessage('No se envió nada: revisa el correo del club.');
+      }
     } catch (e: any) {
       setError(e.message);
     }
@@ -140,11 +143,21 @@ export function NoticesAdmin() {
       : targetType === 'user' ? (person ? { type: 'user', id: person.userId } : null)
         : (groupId ? { type: 'group', id: groupId } : null);
 
+  // A cuántos llegaría con lo elegido (se recalcula al cambiar tipo, destinatarios o grupos)
+  const targetKey = target ? `${target.type}:${'id' in target ? target.id : ''}` : '';
+  useEffect(() => {
+    setReach(null);
+    if (!target) return;
+    let stale = false;
+    notices.reach(draft.kind, target).then(r => { if (!stale) setReach(r); }).catch(() => {});
+    return () => { stale = true; };
+  }, [draft.kind, targetKey, reachKey]);
+
   const send = async () => {
     if (!target) return;
     setBusy(true); setError(''); setMessage('');
     try {
-      const { noticeId, total } = await notices.start(draft, target);
+      const { noticeId, total } = await notices.start(draft, target, channels);
       if (total === 0) {
         setMessage(`No se envió: nadie de los elegidos ha aceptado recibir ${KIND_CONSENT[draft.kind]}.`);
       } else {
@@ -183,10 +196,11 @@ export function NoticesAdmin() {
   const group = groups.find(g => g.id === groupId);
 
   /** Cuántos lo recibirán (null = aún no se sabe o falta elegir) */
-  const count: number | null =
-    targetType === 'all' ? (audience ? audience[draft.kind].people : null)
-      : targetType === 'user' ? (person ? (accepts(person, draft.kind) ? 1 : 0) : null)
-        : (groupId && groupPeople ? groupPeople.filter(p => accepts(p, draft.kind)).length : null);
+  const count: number | null = reach ? (channels === 'push' ? reach.withPush : reach.people) : null;
+  const reachHint = !reach || reach.people === 0 ? ''
+    : channels === 'email' ? `Llegará por email a ${people(reach.people)}.`
+      : channels === 'push' ? `Llegará como notificación a ${people(reach.withPush)} (${reach.withPush === reach.people ? 'todos los elegidos la tienen activada' : `de ${reach.people}: el resto no la tiene activada en el móvil`}).`
+        : `Llegará por email a ${people(reach.people)}${reach.withPush ? ` y, además, como notificación a ${reach.withPush} de ellas` : ' (ninguna tiene la notificación activada)'}.`;
 
   const sendLabel =
     targetType === 'user' ? (person ? `Enviar a ${person.name || person.email}` : 'Enviar')
@@ -195,6 +209,8 @@ export function NoticesAdmin() {
 
   const noOne =
     count !== 0 ? ''
+      : channels === 'push' && reach && reach.people > 0
+        ? `${targetType === 'user' ? `${person?.name || person?.email} no tiene` : 'Nadie de los elegidos tiene'} la notificación activada en el móvil. Envíalo por email.`
       : targetType === 'user' ? `${person?.name || person?.email} no ha aceptado recibir ${KIND_CONSENT[draft.kind]}.`
         : targetType === 'group' ? `Nadie de este grupo ha aceptado recibir ${KIND_CONSENT[draft.kind]}.`
           : `Todavía nadie ha aceptado recibir ${KIND_CONSENT[draft.kind]}.`;
@@ -300,7 +316,18 @@ export function NoticesAdmin() {
                   {groups.map(g => <option key={g.id} value={g.id}>{g.name} ({people(g.members)})</option>)}
                 </select>
               ))}
-            {noOne && <span className="label-hint notices-warn">{noOne}</span>}
+          </div>
+
+          <div className="form-group">
+            <label>Por dónde</label>
+            <div className="notices-kind" role="radiogroup">
+              {(['both', 'email', 'push'] as NoticeChannels[]).map(c => (
+                <button key={c} type="button" role="radio" aria-checked={channels === c}
+                  className={channels === c ? 'active' : ''} onClick={() => { setChannels(c); setError(''); setMessage(''); }}>{CHANNEL_LABEL[c]}</button>
+              ))}
+            </div>
+            {noOne ? <span className="label-hint notices-warn">{noOne}</span>
+              : reachHint && <span className="label-hint notices-reach">{reachHint}</span>}
           </div>
 
           {error && <p className="modal-error">{error}</p>}
@@ -317,7 +344,7 @@ export function NoticesAdmin() {
 
         <div className="notices-preview" aria-label="Vista previa">
           <h4>Así llegará</h4>
-          <div className="notices-phone">
+          {channels !== 'email' && <div className="notices-phone">
             <div className="notices-push">
               <img src={clubLogoUrl} alt="" />
               <div>
@@ -326,8 +353,8 @@ export function NoticesAdmin() {
                 <p>{pushText(draft.body) || 'Texto del aviso'}</p>
               </div>
             </div>
-          </div>
-          <div className="notices-email">
+          </div>}
+          {channels !== 'push' && <div className="notices-email">
             <div className="notices-email-head"><Mail size={13} /> {draft.kind === 'offer' ? 'Oferta de un patrocinador: ' : ''}{draft.title || 'Título del aviso'}</div>
             <div className="notices-email-crest"><img src={clubLogoUrl} alt="" /><span>UROS DE RIVAS</span></div>
             <div className="notices-email-body">
@@ -340,7 +367,7 @@ export function NoticesAdmin() {
                 Te llega porque aceptaste recibir {draft.kind === 'club' ? 'avisos del club' : 'ofertas de los patrocinadores'}. <u>Darme de baja</u>
               </p>
             </div>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -359,7 +386,7 @@ export function NoticesAdmin() {
         </section>
       )}
 
-      <NoticeGroups groups={groups} onChanged={() => { loadGroups(); loadGroupPeople(groupId); }} />
+      <NoticeGroups groups={groups} onChanged={() => { loadGroups(); setReachKey(k => k + 1); }} />
 
       <section className="notices-section">
         <h4>Enviados</h4>
@@ -371,7 +398,7 @@ export function NoticesAdmin() {
                 {sent.map(n => (
                   <tr key={n.id}>
                     <td>{dateTime(n.createdAt)}</td>
-                    <td>{KIND_LABEL[n.kind]}</td>
+                    <td>{KIND_LABEL[n.kind]}{n.channels !== 'both' && <span className="notices-channel">{CHANNEL_LABEL[n.channels]}</span>}</td>
                     <td>{n.targetLabel}</td>
                     <td>{n.title}</td>
                     <td>{n.emailSent} de {n.total}{n.emailFailed ? ` (${n.emailFailed} fallidos)` : ''}</td>
@@ -388,7 +415,7 @@ export function NoticesAdmin() {
       <ConfirmModal
         isOpen={confirmSend}
         title="¿Enviar el aviso?"
-        message={`Se enviará «${draft.title.trim()}» por email, y como notificación a quien la tenga activada, a ${confirmWho}. No se puede deshacer.`}
+        message={`Se enviará «${draft.title.trim()}» ${channels === 'email' ? 'por email' : channels === 'push' ? 'como notificación' : 'por email, y como notificación a quien la tenga activada,'} a ${confirmWho}. No se puede deshacer.`}
         onConfirm={send}
         onCancel={() => setConfirmSend(false)}
       />
